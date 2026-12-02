@@ -319,10 +319,10 @@ return `<button class="x back" id="mb">‹ Tillbaka</button><div class="lbl mono
 <div class="g2"><label>Plats<input data-m="place" value="${esc(M.place)}"></label><label>Tränare<input data-m="coach" value="${esc(M.coach)}"></label></div>
 <div class="elbl mono" style="margin:16px 0 8px">Uppställning</div><div class="fseg">${FORMS[S.g].map((f,i)=>`<button class="fb ${i==M.f?"on":""}" data-mf="${i}">${f[0]}</button>`).join("")}</div>
 <div id="msvg">${matchSvg()}</div>
-<div class="elbl mono" style="margin:16px 0 0">Startspelare</div><div class="exnote" style="margin:4px 0 0">Förnamn räcker. Listan sparas i din telefon tills du skickar in den.</div>
-<div class="g2">${sl.map(p=>`<label>${p.l}<input data-m="s${p.i}" value="${esc(M.s[p.i]||"")}"></label>`).join("")}</div>
+<div class="elbl mono" style="margin:16px 0 0">Startspelare</div><div class="exnote" style="margin:4px 0 0">Välj spelare i listan eller skriv ett namn. Listan sparas i din telefon tills du skickar in den.</div><div class="exnote" id="sqbar" style="margin:6px 0 0">${sqbarHtml()}</div><datalist id="sq">${sqOpts()}</datalist>
+<div class="g2">${sl.map(p=>`<label>${p.l}<input data-m="s${p.i}" list="sq" autocomplete="off" value="${esc(M.s[p.i]||"")}"></label>`).join("")}</div>
 <div class="elbl mono" style="margin:16px 0 0">Avbytare</div>
-<div class="g2">${M.b.map((n,j)=>`<label>Avbytare ${j+1}<input data-m="b${j}" value="${esc(n)}"></label>`).join("")}</div>
+<div class="g2">${M.b.map((n,j)=>`<label>Avbytare ${j+1}<input data-m="b${j}" list="sq" autocomplete="off" value="${esc(n)}"></label>`).join("")}</div>
 <button class="addx alt" id="madd">+ Lägg till avbytare</button>
 <label>Kapten<select id="mcap" data-m="cap">${capOpts()}</select></label>
 ${kfHtml(th)}${c?`<div class="elbl mono" style="margin:16px 0 4px">Individuellt fokus</div><div class="exnote" style="margin:0 0 4px">Välj 1–2 punkter från veckans tema. Coacha kort, konkret och positivt.</div>${c.pts.concat([c.q]).map((x,j)=>`<label class="ck"><input type="checkbox" data-m="p${j}" ${M.fp.includes(j)?"checked":""}><span>${j==c.pts.length?"Fråga: ":""}${esc(x)}</span></label>`).join("")}<label>Eget individuellt fokus<input data-m="fpe" placeholder="Skriv eget individuellt fokus" value="${esc(M.fpe||"")}"></label>`:""}<div class="fix"><b>Alltid perception</b><span>${FIXT[2][1]}</span></div>
@@ -417,6 +417,24 @@ async function sbRest(path,o){o=o||{};const v=await sbSession();const r=await fe
 async function sbTeams(){const v=await sbSession();const rows=await sbRest("team_members?select=teams(id,name,archived)&user_id=eq."+v.user_id);return(rows||[]).map(r=>r.teams).filter(t=>t&&!t.archived)}
 async function sbSubmit(x){const v=await sbSession();await sbRest("submissions",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({team_id:x.teamId,author_id:v.user_id,kind:x.kind,title:x.title,theme:x.theme,session_date:x.date||null,source_app:"Utvecklingsfasen",payload:x.payload})})}
 
+let SQ=[],SQT=null;try{SQT=JSON.parse(localStorage.getItem("huff-utv:team")||"null")}catch(e){}
+const pn=p=>p.first_name+(p.last_name?" "+p.last_name:"");
+async function loadSquad(){if(!sbLoad()||!SQT)return false;try{SQ=(await sbRest("players?select=id,first_name,last_name,shirt_number&team_id=eq."+SQT.id+"&order=shirt_number.asc.nullslast,first_name.asc"))||[];return true}catch(e){return false}}
+function sqOpts(){return SQ.map(p=>'<option value="'+esc(pn(p))+'">'+(p.shirt_number!=null?esc(String(p.shirt_number)):"")+'</option>').join("")}
+function sqbarHtml(){if(!sbLoad())return 'Logga in för att välja spelare ur lagets trupp. <button class="x" id="sqc">Logga in och hämta trupp</button>';if(!SQT)return '<button class="x" id="sqc">Välj lag och hämta trupp</button>';return 'Trupp: '+esc(SQT.name)+' · '+SQ.length+' spelare <button class="x" id="sqc">Byt lag / hämta igen</button>'}
+function sqUpdate(){const b=document.getElementById("sqbar"),d=document.getElementById("sq");if(b)b.innerHTML=sqbarHtml();if(d)d.innerHTML=sqOpts()}
+function findPid(n){n=(n||"").trim().toLowerCase();if(!n)return null;let h=SQ.find(p=>pn(p).toLowerCase()==n);if(!h){const f=SQ.filter(p=>p.first_name.toLowerCase()==n);if(f.length==1)h=f[0]}return h?h.id:null}
+async function openSquad(){
+if(!sbLoad()){sendShow('<h3>Logga in</h3><p>Logga in med samma e-post och lösenord som i tränarplattformen för att hämta lagets trupp.</p><label>E-post<input id="sx_e" type="email" autocomplete="username"></label><label>Lösenord<input id="sx_p" type="password" autocomplete="current-password"></label><p class="er" id="sx_m"></p><button class="b1" id="sx_in">Logga in</button><button class="b2" id="sx_c">Avbryt</button>');
+document.getElementById("sx_c").onclick=sendClose;
+document.getElementById("sx_in").onclick=async()=>{const m=document.getElementById("sx_m");m.textContent="";try{await sbAuth("password",{email:document.getElementById("sx_e").value.trim(),password:document.getElementById("sx_p").value});openSquad()}catch(e){m.textContent=e.message}};return}
+sendShow('<h3>Hämta trupp</h3><p>Hämtar dina lag…</p>');
+let teams;try{teams=await sbTeams()}catch(e){sendShow('<h3>Hämta trupp</h3><p class="er">'+esc(e.message)+'</p><button class="b1" id="sx_out">Logga in igen</button><button class="b2" id="sx_c">Stäng</button>');document.getElementById("sx_c").onclick=sendClose;document.getElementById("sx_out").onclick=()=>{sbSave(null);openSquad()};return}
+if(!teams.length){sendShow('<h3>Inget lag</h3><p>Du är inte kopplad till något lag i plattformen än. Be tränaransvarig lägga till dig.</p><button class="b2" id="sx_c">Stäng</button>');document.getElementById("sx_c").onclick=sendClose;return}
+sendShow('<h3>Hämta trupp</h3><label>Lag<select id="sx_t">'+teams.map(t=>'<option value="'+esc(t.id)+'" '+(SQT&&SQT.id==t.id?"selected":"")+'>'+esc(t.name)+'</option>').join("")+'</select></label><p id="sx_m"></p><button class="b1" id="sx_go">Hämta trupp</button><button class="b2" id="sx_c">Avbryt</button>');
+document.getElementById("sx_c").onclick=sendClose;
+document.getElementById("sx_go").onclick=async()=>{const sel=document.getElementById("sx_t");SQT={id:sel.value,name:sel.options[sel.selectedIndex].text};try{localStorage.setItem("huff-utv:team",JSON.stringify(SQT))}catch(e){}const m=document.getElementById("sx_m");m.textContent="Hämtar…";const ok=await loadSquad();if(!ok){m.className="er";m.textContent="Kunde inte hämta truppen.";return}sendClose();sqUpdate()}}
+
 function trainingPayload(name,th){
 const cpt=th&&th.cp?th.cp.pts.concat([th.cp.q]):[];
 const blocks=BLOCKS.map((b,i)=>{
@@ -429,7 +447,7 @@ const sl=slots(),c=th&&th.cp,items=c?c.pts.concat([c.q]):[];
 const cap=M.cap&&M.cap[0]=="s"?M.s[+M.cap.slice(1)]:M.cap&&M.cap[0]=="b"?M.b[+M.cap.slice(1)]:"";
 const kf=th&&th.kf?(M.kf||[]).slice().sort((a,b)=>a-b).filter(j=>th.kf[j]).map(j=>th.kf[j]):[];if(M.kfe)kf.push(M.kfe);
 const ind=(M.fp||[]).slice().sort((a,b)=>a-b).filter(j=>items[j]).map(j=>items[j]);if(M.fpe)ind.push(M.fpe);
-return{app:"Utvecklingsfasen",type:"matchplan",ageLabel:GROUPS[S.g],week:S.w,themeName:name||"",opponent:M.opp||"",date:M.date||"",place:M.place||"",coach:M.coach||"",formation:(FORMS[S.g][M.f]||FORMS[S.g][0])[0],starters:sl.map(p=>({position:p.l,name:M.s[p.i]||""})),bench:M.b.filter(Boolean),captain:cap||"",collectiveFocus:kf,individualFocus:ind}}
+return{app:"Utvecklingsfasen",type:"matchplan",ageLabel:GROUPS[S.g],week:S.w,themeName:name||"",opponent:M.opp||"",date:M.date||"",place:M.place||"",coach:M.coach||"",formation:(FORMS[S.g][M.f]||FORMS[S.g][0])[0],starters:sl.map(p=>({position:p.l,name:M.s[p.i]||"",playerId:findPid(M.s[p.i])})),bench:M.b.filter(Boolean),benchPlayerIds:M.b.filter(Boolean).map(findPid).filter(Boolean),captain:cap||"",captainId:findPid(cap),collectiveFocus:kf,individualFocus:ind}}
 
 function sendClose(){const o=document.getElementById("sendov");if(o)o.remove()}
 function sendShow(html){let o=document.getElementById("sendov");if(!o){o=document.createElement("div");o.id="sendov";document.body.appendChild(o)}o.innerHTML='<div class="bx">'+html+'</div>'}
@@ -442,15 +460,18 @@ document.getElementById("sx_in").onclick=async()=>{const m=document.getElementBy
 sendShow('<h3>Skicka in</h3><p>Hämtar dina lag…</p>');
 let teams;try{teams=await sbTeams()}catch(e){sendShow('<h3>Skicka in</h3><p class="er">'+esc(e.message)+'</p><button class="b1" id="sx_out">Logga in igen</button><button class="b2" id="sx_c">Stäng</button>');document.getElementById("sx_c").onclick=sendClose;document.getElementById("sx_out").onclick=()=>{sbSave(null);openSend(kind)};return}
 if(!teams.length){sendShow('<h3>Inget lag</h3><p>Du är inte kopplad till något lag i plattformen än. Be tränaransvarig lägga till dig.</p><button class="b2" id="sx_c">Stäng</button>');document.getElementById("sx_c").onclick=sendClose;return}
-sendShow('<h3>Skicka in '+(kind=="matchplan"?"matchtrupp":"träning")+'</h3><p>Inloggad som '+esc(v.email||"")+'. Tränaransvarig ser inskicket i plattformen och kan kommentera.</p><label>Lag<select id="sx_t">'+teams.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.name)+'</option>').join("")+'</select></label><p id="sx_m"></p><button class="b1" id="sx_go">Skicka in</button><button class="b2" id="sx_out">Logga ut</button><button class="b2" id="sx_c">Avbryt</button>');
+sendShow('<h3>Skicka in '+(kind=="matchplan"?"matchtrupp":"träning")+'</h3><p>Inloggad som '+esc(v.email||"")+'. Tränaransvarig ser inskicket i plattformen och kan kommentera.</p><label>Lag<select id="sx_t">'+teams.map(t=>'<option value="'+esc(t.id)+'" '+(SQT&&SQT.id==t.id?"selected":"")+'>'+esc(t.name)+'</option>').join("")+'</select></label><p id="sx_m"></p><button class="b1" id="sx_go">Skicka in</button><button class="b2" id="sx_out">Logga ut</button><button class="b2" id="sx_c">Avbryt</button>');
 document.getElementById("sx_c").onclick=sendClose;
 document.getElementById("sx_out").onclick=()=>{sbSave(null);sendClose()};
 document.getElementById("sx_go").onclick=async()=>{const m=document.getElementById("sx_m"),b=document.getElementById("sx_go");b.disabled=true;m.className="";m.textContent="Skickar…";
 try{const name=curName(),th=THEMES.find(t=>t.n==name);let x;
 if(kind=="matchplan"){x={kind:"matchplan",title:"Match"+(M.opp?" mot "+M.opp:""),theme:name||null,date:M.date,payload:matchPayload(name,th)}}
 else{x={kind:"training",title:[GROUPS[S.g],"vecka "+S.w].join(" · "),theme:name||null,date:D.date,payload:trainingPayload(name,th)}}
-x.teamId=document.getElementById("sx_t").value;await sbSubmit(x);
-m.className="ok";m.textContent="Skickat! Det syns nu i plattformen.";b.style.display="none";document.getElementById("sx_c").textContent="Stäng"}
+const tsel=document.getElementById("sx_t");x.teamId=tsel.value;
+if(kind=="matchplan"){x.payload.teamId=x.teamId;if(!SQT||SQT.id!=x.teamId){SQT={id:x.teamId,name:tsel.options[tsel.selectedIndex].text};try{localStorage.setItem("huff-utv:team",JSON.stringify(SQT))}catch(e){}SQ=[];await loadSquad();x.payload.starters.forEach(s=>{s.playerId=findPid(s.name)});x.payload.benchPlayerIds=M.b.filter(Boolean).map(findPid).filter(Boolean);x.payload.captainId=findPid(x.payload.captain)}}
+await sbSubmit(x);
+let unm=0;if(kind=="matchplan"){unm=x.payload.starters.filter(s=>s.name&&!s.playerId).length+M.b.filter(n=>n&&!findPid(n)).length}
+m.className="ok";m.textContent="Skickat! Det syns nu i plattformen."+(unm?" Obs: "+unm+" namn kunde inte kopplas till truppen (välj dem ur listan nästa gång).":"");b.style.display="none";document.getElementById("sx_c").textContent="Stäng"}
 catch(e){m.className="er";m.textContent=e.message;b.disabled=false}}}
 
 function plan(){try{const j=localStorage.getItem(key());if(j)return JSON.parse(j)}catch(e){}
@@ -481,11 +502,11 @@ else if(t.dataset.w){S.w=Math.min(52,Math.max(1,S.w+ +t.dataset.w));S.ov=null;S.
 else if(t.dataset.ex){S.ex=S.ex==t.dataset.ex?"":t.dataset.ex}else if(t.dataset.x){return}else if(t.dataset.add){addEx(+t.dataset.bi,t.dataset.add)}else if(t.dataset.rmx){const bi=+t.dataset.rmx;D.ex[bi]=null;D.o[bi]="";save()}else if(t.dataset.xc){S.xo=!S.xo}else if(t.dataset.cp){S.cp=S.cp==t.dataset.cp?"":t.dataset.cp}else if(t.dataset.pc){S.pc=!S.pc}else if(t.dataset.b!=null){S.open=S.open==+t.dataset.b?-1:+t.dataset.b}
 else if(t.dataset.t){S.ov=t.dataset.t;S.pick=false;rst()}
 else if(t.id=="shr"){shareLast().then(r=>{const m=document.getElementById("msg");if(m)m.textContent=r=="declined"?"Avbrutet.":"PDF klar."});return}else if(t.id=="mb"){S.mat=!S.mat;S.top=1}else if(t.dataset.mf!=null){M.f=+t.dataset.mf;saveM()}else if(t.id=="madd"){M.b.push("");saveM()}else if(t.id=="mpdf"){matchPdf();return}else if(t.id=="bb"){S.bld=!S.bld;S.top=1}
-else if(t.id=="pdf"){makePdf();return}else if(t.id=="sendT"){openSend("training");return}else if(t.id=="sendM"){openSend("matchplan");return}
+else if(t.id=="pdf"){makePdf();return}else if(t.id=="sqc"){openSquad();return}else if(t.id=="sendT"){openSend("training");return}else if(t.id=="sendM"){openSend("matchplan");return}
 else if(t.id=="sw"){if(S.ov){S.ov=null}else S.pick=!S.pick}
 else if(t.id=="imp"){document.getElementById("f").click();return}
 else if(t.id=="rst"){try{localStorage.removeItem(key())}catch(x){}}
-else return;render();if(S.top){S.top=0;window.scrollTo(0,0)}});
+else return;render();if(S.mat&&sbLoad()&&SQT&&!SQ.length)loadSquad().then(()=>{if(S.mat)sqUpdate()});if(S.top){S.top=0;window.scrollTo(0,0)}});
 document.addEventListener("change",e=>{if(e.target.id!="f")return;const r=new FileReader();r.onload=()=>{const p=parseCsv(r.result);if(p.length){try{localStorage.setItem(key(),JSON.stringify(p))}catch(x){}}render()};r.readAsText(e.target.files[0])});
 render();
 const CODES=["12345"],gate=document.getElementById("gate");
